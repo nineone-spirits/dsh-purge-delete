@@ -1,0 +1,7 @@
+# dsh-purge-delete — bundle patch layer
+#
+# 只挂载本包自己的宿主半区（lib/index.js）与客户端半区（lib/client.js）。
+# 不修改、不替换任何官方插件的行或文件；与破甲类 dsh-purge 插件的行 id / 命令完全隔离。
+- insert:
+    - id: purge-delete
+      name: dsh-purge-delete

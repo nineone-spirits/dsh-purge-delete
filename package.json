@@ -1,0 +1,58 @@
+{
+  "name": "dsh-purge-delete",
+  "version": "0.3.0",
+  "description": "DSH 彻底删除插件：在会话/工作区菜单中新增「彻底删除」——会话日志与投影缓存移入插件暂存区保留 7 天可恢复，工作区经宿主注册表移除且可选把文件夹移入 Windows 系统回收站；支持自定义暂存区位置与 /purge-delete 命令。",
+  "license": "MIT",
+  "author": "NineOne Spirits (九一的酒) <271921423+nineone-spirits@users.noreply.github.com>",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/nineone-spirits/dsh-purge-delete.git"
+  },
+  "homepage": "https://github.com/nineone-spirits/dsh-purge-delete#readme",
+  "bugs": {
+    "url": "https://github.com/nineone-spirits/dsh-purge-delete/issues"
+  },
+  "type": "module",
+  "main": "./lib/index.js",
+  "exports": {
+    ".": "./lib/index.js",
+    "./client": "./lib/client.js",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "lib",
+    "cordis.patch.yml",
+    "README.md"
+  ],
+  "keywords": [
+    "dsh",
+    "dsh-plugin",
+    "deepseek-harness",
+    "purge",
+    "delete",
+    "session",
+    "workspace"
+  ],
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "check": "node --check lib/index.js && node --check lib/core.js && node --check lib/client.js",
+    "test": "node --test test/"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "inject": [
+        "@deepseek-ai/dsh-client-ui-context-menu",
+        "@deepseek-ai/dsh-client-ui-slots"
+      ]
+    },
+    "compatibility": {
+      "dsh": ">=0.3.0-rc.3 <0.4.0"
+    }
+  }
+}

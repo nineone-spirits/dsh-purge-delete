@@ -1,0 +1,13 @@
+# 依赖与构建产物
+node_modules/
+
+# 本地安装脚本生成的备份与临时目录
+*.bak-*
+package.json.bak-*
+tmp-*
+.dsh-*
+
+# 系统/编辑器杂项
+.DS_Store
+Thumbs.db
+*.log
