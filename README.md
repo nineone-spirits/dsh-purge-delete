@@ -1,8 +1,12 @@
 # dsh-purge-delete
 
+![dsh-purge-delete：DSH 彻底删除插件](./docs/banner.svg)
+
 DeepSeek Harness（DSH 0.3.x）插件：**彻底删除**会话或工作区（可恢复版：会话数据进插件暂存区保留 7 天，工作区文件夹进 Windows 系统回收站）。
 
 > 非官方社区插件，与 DeepSeek 官方无关；与市场上的 `dsh-purge`（破甲/提示词类或同名删除类）插件**完全隔离**：使用独立的插件 id `dsh-purge-delete` 与命令 `/purge-delete`，不改写任何官方文件，也不会覆盖 `/purge` 命令。
+
+![使用流程示意](./docs/workflow.svg)
 
 ## 功能
 

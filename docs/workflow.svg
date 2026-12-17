@@ -1,0 +1,52 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="420" viewBox="0 0 1280 420" role="img" aria-label="使用流程示意">
+  <defs>
+    <linearGradient id="bg2" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#f7f9ff"/>
+      <stop offset="1" stop-color="#eef1fb"/>
+    </linearGradient>
+    <marker id="arrow" markerWidth="10" markerHeight="10" refX="8" refY="3" orient="auto">
+      <path d="M0,0 L8,3 L0,6 Z" fill="#7c8ab8"/>
+    </marker>
+  </defs>
+  <rect width="1280" height="420" fill="url(#bg2)"/>
+  <text x="60" y="68" font-size="30" font-weight="700" fill="#1b2440" font-family="PingFang SC, Microsoft YaHei, Segoe UI, sans-serif">dsh-purge-delete 使用流程</text>
+  <text x="60" y="100" font-size="17" fill="#5d6b96" font-family="PingFang SC, Microsoft YaHei, Segoe UI, sans-serif">会话 / 工作区菜单 → 红色「彻底删除」→ 确认框核对范围 → 删除后可恢复</text>
+
+  <!-- 步骤 1 -->
+  <g transform="translate(60 150)" font-family="PingFang SC, Microsoft YaHei, Segoe UI, sans-serif">
+    <rect width="340" height="200" rx="18" fill="#ffffff" stroke="#d9e0f5"/>
+    <circle cx="38" cy="40" r="18" fill="#ff5a5f"/>
+    <text x="38" y="46" font-size="18" font-weight="700" fill="#ffffff" text-anchor="middle">1</text>
+    <text x="68" y="47" font-size="20" font-weight="700" fill="#1b2440">菜单中选择「彻底删除」</text>
+    <text x="26" y="96" font-size="15" fill="#44507a">· 会话行「…」→ 彻底删除会话</text>
+    <text x="26" y="126" font-size="15" fill="#44507a">· 工作区行「…」→ 彻底删除工作区</text>
+    <text x="26" y="156" font-size="15" fill="#44507a">· 或命令：/purge-delete</text>
+    <text x="26" y="182" font-size="13" fill="#8b97bd">当前正在对话的会话自动置灰，禁止自删</text>
+  </g>
+  <line x1="412" y1="250" x2="456" y2="250" stroke="#7c8ab8" stroke-width="3" marker-end="url(#arrow)"/>
+
+  <!-- 步骤 2 -->
+  <g transform="translate(470 150)" font-family="PingFang SC, Microsoft YaHei, Segoe UI, sans-serif">
+    <rect width="340" height="200" rx="18" fill="#ffffff" stroke="#d9e0f5"/>
+    <circle cx="38" cy="40" r="18" fill="#ff9f43"/>
+    <text x="38" y="46" font-size="18" font-weight="700" fill="#ffffff" text-anchor="middle">2</text>
+    <text x="68" y="47" font-size="20" font-weight="700" fill="#1b2440">确认框核对影响范围</text>
+    <text x="26" y="96" font-size="15" fill="#44507a">· 会话数、日志大小、运行中任务</text>
+    <text x="26" y="126" font-size="15" fill="#44507a">· 可选：同时删除工作区文件夹</text>
+    <text x="26" y="156" font-size="15" fill="#44507a">  → 移入 Windows 系统回收站</text>
+    <text x="26" y="182" font-size="13" fill="#8b97bd">守卫 / 回收站容量校验不通过时自动置灰</text>
+  </g>
+  <line x1="822" y1="250" x2="866" y2="250" stroke="#7c8ab8" stroke-width="3" marker-end="url(#arrow)"/>
+
+  <!-- 步骤 3 -->
+  <g transform="translate(880 150)" font-family="PingFang SC, Microsoft YaHei, Segoe UI, sans-serif">
+    <rect width="340" height="200" rx="18" fill="#ffffff" stroke="#d9e0f5"/>
+    <circle cx="38" cy="40" r="18" fill="#3ecf8e"/>
+    <text x="38" y="46" font-size="18" font-weight="700" fill="#ffffff" text-anchor="middle">3</text>
+    <text x="68" y="47" font-size="20" font-weight="700" fill="#1b2440">删除完成，可恢复</text>
+    <text x="26" y="96" font-size="15" fill="#44507a">· 会话数据：暂存区保留 7 天</text>
+    <text x="26" y="126" font-size="15" fill="#44507a">  toast 带「恢复」按钮 / restore 命令</text>
+    <text x="26" y="156" font-size="15" fill="#44507a">· 工作区文件夹：回收站右键「还原」</text>
+    <text x="26" y="182" font-size="13" fill="#8b97bd">暂存区位置可在确认框或菜单中自定义</text>
+  </g>
+</svg>

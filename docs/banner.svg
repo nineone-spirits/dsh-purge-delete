@@ -1,0 +1,75 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="640" viewBox="0 0 1280 640" role="img" aria-label="dsh-purge-delete：DSH 彻底删除插件">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#0b1020"/>
+      <stop offset="0.55" stop-color="#111a33"/>
+      <stop offset="1" stop-color="#1a0f1f"/>
+    </linearGradient>
+    <linearGradient id="accent" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#ff5a5f"/>
+      <stop offset="1" stop-color="#ff9f43"/>
+    </linearGradient>
+    <linearGradient id="card" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#ffffff" stop-opacity="0.10"/>
+      <stop offset="1" stop-color="#ffffff" stop-opacity="0.04"/>
+    </linearGradient>
+    <filter id="glow" x="-30%" y="-30%" width="160%" height="160%">
+      <feGaussianBlur stdDeviation="18" result="b"/>
+      <feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge>
+    </filter>
+  </defs>
+
+  <rect width="1280" height="640" fill="url(#bg)"/>
+  <circle cx="1090" cy="110" r="190" fill="#ff5a5f" opacity="0.14"/>
+  <circle cx="1190" cy="520" r="220" fill="#4f7cff" opacity="0.12"/>
+  <circle cx="120" cy="600" r="180" fill="#ff9f43" opacity="0.08"/>
+
+  <!-- 左侧文字 -->
+  <g font-family="Segoe UI, PingFang SC, Microsoft YaHei, sans-serif">
+    <rect x="72" y="70" width="238" height="38" rx="19" fill="#ff5a5f" opacity="0.16" stroke="#ff5a5f" stroke-opacity="0.55"/>
+    <text x="94" y="95" font-size="18" fill="#ffb3b5" letter-spacing="1">DeepSeek Harness 插件</text>
+
+    <text x="68" y="208" font-size="92" font-weight="800" fill="#ffffff" letter-spacing="-1">dsh-purge-</text>
+    <text x="68" y="300" font-size="92" font-weight="800" fill="url(#accent)" letter-spacing="-1">delete</text>
+
+    <text x="72" y="360" font-size="30" font-weight="600" fill="#e8ecff">DSH「彻底删除」插件 · 删得干净，也找得回来</text>
+
+    <g font-size="21" fill="#c9d3f5">
+      <circle cx="84" cy="416" r="5" fill="#3ecf8e"/>
+      <text x="102" y="423">会话数据进插件暂存区，保留 7 天，一键恢复</text>
+      <circle cx="84" cy="462" r="5" fill="#3ecf8e"/>
+      <text x="102" y="469">工作区文件夹移入 Windows 系统回收站，可还原</text>
+      <circle cx="84" cy="508" r="5" fill="#3ecf8e"/>
+      <text x="102" y="515">暂存区位置可自定义，不占 C 盘空间</text>
+    </g>
+
+    <rect x="72" y="560" width="460" height="42" rx="10" fill="#ffffff" fill-opacity="0.07" stroke="#ffffff" stroke-opacity="0.16"/>
+    <text x="90" y="588" font-size="18" fill="#aeb9e0" font-family="Consolas, Menlo, monospace">github.com/nineone-spirits/dsh-purge-delete</text>
+  </g>
+
+  <!-- 右侧示意图 -->
+  <g transform="translate(810 120)">
+    <rect x="0" y="0" width="380" height="410" rx="22" fill="url(#card)" stroke="#ffffff" stroke-opacity="0.16"/>
+    <text x="28" y="46" font-size="20" fill="#ffffff" font-weight="700" font-family="PingFang SC, Microsoft YaHei, sans-serif">彻底删除工作区？</text>
+    <rect x="28" y="66" width="324" height="168" rx="12" fill="#0b1020" fill-opacity="0.55" stroke="#ffffff" stroke-opacity="0.10"/>
+    <text x="46" y="98" font-size="15" fill="#c9d3f5" font-family="PingFang SC, Microsoft YaHei, sans-serif">目标工作区：前置</text>
+    <text x="46" y="126" font-size="15" fill="#c9d3f5" font-family="PingFang SC, Microsoft YaHei, sans-serif">将删除：2 个会话的日志与投影缓存</text>
+    <text x="46" y="154" font-size="15" fill="#ff8a8a" font-family="PingFang SC, Microsoft YaHei, sans-serif">同时删除：D:\前置 → 移入系统回收站</text>
+    <text x="46" y="182" font-size="15" fill="#c9d3f5" font-family="PingFang SC, Microsoft YaHei, sans-serif">插件暂存区：D:\dsh-purge-delete-trash</text>
+    <rect x="46" y="198" width="16" height="16" rx="4" fill="#ff5a5f"/>
+    <text x="70" y="212" font-size="14" fill="#c9d3f5" font-family="PingFang SC, Microsoft YaHei, sans-serif">同时删除工作区文件夹及其中的所有文件</text>
+
+    <rect x="28" y="254" width="150" height="46" rx="10" fill="#ff5a5f"/>
+    <text x="56" y="284" font-size="18" fill="#ffffff" font-weight="700" font-family="PingFang SC, Microsoft YaHei, sans-serif">彻底删除</text>
+    <rect x="190" y="254" width="162" height="46" rx="10" fill="none" stroke="#ffffff" stroke-opacity="0.28"/>
+    <text x="222" y="284" font-size="18" fill="#ffffff" font-weight="600" font-family="PingFang SC, Microsoft YaHei, sans-serif">取消</text>
+
+    <g transform="translate(28 322)">
+      <rect x="0" y="0" width="324" height="58" rx="12" fill="#12261c" stroke="#3ecf8e" stroke-opacity="0.5"/>
+      <circle cx="30" cy="29" r="12" fill="#3ecf8e"/>
+      <path d="M24 29 l5 5 l9 -10" fill="none" stroke="#0b1020" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+      <text x="54" y="24" font-size="15" fill="#b8f5d6" font-family="PingFang SC, Microsoft YaHei, sans-serif">会话数据在暂存区保留 7 天，可恢复</text>
+      <text x="54" y="44" font-size="15" fill="#b8f5d6" font-family="PingFang SC, Microsoft YaHei, sans-serif">工作区文件夹在回收站可还原</text>
+    </g>
+  </g>
+</svg>
