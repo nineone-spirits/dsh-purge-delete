@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { Readable } from 'node:stream'
-import { mkdtemp, mkdir, writeFile, rm, readdir } from 'node:fs/promises'
+import { mkdtemp, mkdir, writeFile, rm, readdir, readFile } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 import { existsSync } from 'node:fs'
@@ -117,6 +117,9 @@ test('宿主插件注册 7 条私有路由与 /purge-delete 命令', async () =>
   for (const [routePath, route] of env.routes) {
     assert.equal(route.auth, 'required', routePath + ' 应显式声明 auth: required，接入 DSH 官方路由准入')
   }
+  const pkg = JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8'))
+  assert.equal(pkg.engines?.dsh, '>=0.3.0-rc.3 <0.4.0 || >=0.4.0-rc.1 <0.5.0', 'engines.dsh 必须阻断忽略 auth 字段的旧版宿主，才能移除市场路由风险披露')
+  assert.equal(pkg.dsh?.compatibility?.dsh, pkg.engines?.dsh)
   const cmd = env.getCommand()
   assert.ok(cmd)
   assert.equal(cmd.name, 'purge-delete')
