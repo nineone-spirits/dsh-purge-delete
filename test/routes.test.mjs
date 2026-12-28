@@ -114,6 +114,9 @@ test('宿主插件注册 7 条私有路由与 /purge-delete 命令', async () =>
     '/dsh-purge-delete/api/trash',
     '/dsh-purge-delete/api/trash-dir',
   ])
+  for (const [routePath, route] of env.routes) {
+    assert.equal(route.auth, 'required', routePath + ' 应显式声明 auth: required，接入 DSH 官方路由准入')
+  }
   const cmd = env.getCommand()
   assert.ok(cmd)
   assert.equal(cmd.name, 'purge-delete')

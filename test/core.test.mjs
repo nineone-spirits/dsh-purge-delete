@@ -8,7 +8,7 @@ import {
   deleteSession, deleteWorkspace, inspectSession, inspectWorkspace,
   projectKey, encodeSegment, decodeSegment, isSafeId, assertInsideRoot, checkFolderDeletionGuard, PurgeError,
   listTrash, restoreTrashEntry, restoreLatestTrash, purgeExpiredTrash, TRASH_DIR,
-  getTrashConfig, setTrashDir, resolveTrashDir, checkTrashDirGuard, CONFIG_FILE, TRASH_DIR_ENV,
+  getTrashConfig, setTrashDir, resolveTrashDir, checkTrashDirGuard, CONFIG_FILE, TRASH_DIR_ENV, getWorkspacePath,
 } from '../lib/core.js'
 
 /** 模拟系统回收站（测试用）：把目录真实移走来模拟进入回收站，并记录调用。 */
@@ -102,6 +102,69 @@ function makeRegistry(definition) {
       state.pinned = state.pinned.filter(x => x !== id)
     },
   }
+}
+
+/** 构造 DSH 0.4 风格工作区注册表：Workspace 实体无 path，目录经 environments.mainDirectory 提供。 */
+function makeRegistry04(definition) {
+  const entities = new Map()
+  const envDirs = new Map()
+  const state = { archived: [...(definition.archived ?? [])], pinned: [...(definition.pinned ?? [])] }
+  const calls = []
+  const flags = { failDelete: false, deleteError: null }
+  for (const w of definition.workspaces) {
+    const envId = w.defaultEnvironmentId ?? ('env-' + w.id)
+    envDirs.set(envId, w.path)
+    entities.set(w.id, {
+      id: w.id, title: w.title, defaultEnvironmentId: envId, sessionIds: [...w.sessionIds],
+      async attachSession(sessionId) {
+        calls.push(['attach', w.id, sessionId])
+        if (!this.sessionIds.includes(sessionId)) this.sessionIds = [sessionId, ...this.sessionIds]
+      },
+      async detachSession(sessionId) {
+        calls.push(['detach', w.id, sessionId])
+        this.sessionIds = this.sessionIds.filter(x => x !== sessionId)
+      },
+    })
+  }
+  const registry = {
+    calls, flags, entities, envDirs,
+    environments: {
+      mainDirectory(envId) {
+        if (!envDirs.has(envId)) throw new Error('unknown environment: ' + envId)
+        return envDirs.get(envId)
+      },
+    },
+    list: () => [...entities.values()],
+    get: id => entities.get(id),
+    async delete(id) {
+      calls.push(['delete', id])
+      if (flags.failDelete) throw flags.deleteError ?? new Error('registry write failed')
+      if (!entities.has(id)) return false
+      entities.delete(id)
+      return true
+    },
+    async create(wsPath, title) {
+      calls.push(['create', wsPath, title])
+      const id = 'ws-recreated'
+      const envId = 'env-recreated'
+      envDirs.set(envId, wsPath)
+      const ws = {
+        id, title, defaultEnvironmentId: envId, sessionIds: [],
+        async attachSession(sessionId) {
+          calls.push(['attach', id, sessionId])
+          if (!this.sessionIds.includes(sessionId)) this.sessionIds = [sessionId, ...this.sessionIds]
+        },
+        async detachSession(sessionId) { this.sessionIds = this.sessionIds.filter(x => x !== sessionId) },
+      }
+      entities.set(id, ws)
+      return ws
+    },
+    get archivedSessionIds() { return state.archived },
+    get pinnedSessionIds() { return state.pinned },
+    async unarchiveSession(id) { calls.push(['unarchive', id]); state.archived = state.archived.filter(x => x !== id) },
+    async unpinSession(id) { calls.push(['unpin', id]); state.pinned = state.pinned.filter(x => x !== id) },
+  }
+  return registry
 }
 
 function makeCtx({ registry, snapshots, live = new Set(), activity = {}, stopBehavior = 'settle' }) {
@@ -943,4 +1006,83 @@ test('跨盘自定义暂存区：C 盘 DSH_HOME → D 盘暂存区可移入并�
     await rm(dBase, { recursive: true, force: true })
     await rm(fx.base, { recursive: true, force: true })
   }
+})
+
+test('DSH 0.4 兼容：Workspace 通过 defaultEnvironmentId / environments.mainDirectory 解析路径', async () => {
+  const fx = await makeFixture()
+  const a1 = await fx.addSession(IDS.s1, fx.wsA, { size: 256 })
+  const registry = makeRegistry04({ workspaces: [{ id: 'ws-04', title: '工作区 0.4', path: fx.wsA, sessionIds: [IDS.s1] }] })
+  const { ctx } = makeCtx({ registry, snapshots: fx.snapshots })
+  const entity = registry.get('ws-04')
+  assert.equal('path' in entity, false, 'DSH 0.4 Workspace 实体不再直接带 path')
+  assert.equal(getWorkspacePath(registry, entity), fx.wsA)
+
+  const { io } = fakeRecycle()
+  const info = await inspectWorkspace(ctx, 'ws-04', { dshHome: fx.dshHome, io })
+  assert.equal(info.ok, true, JSON.stringify(info))
+  assert.equal(info.path, fx.wsA)
+  assert.equal(info.sessionCount, 1)
+
+  const result = await deleteWorkspace(ctx, { workspaceId: 'ws-04', dshHome: fx.dshHome, ...fast })
+  assert.equal(result.ok, true, JSON.stringify(result))
+  assert.equal(result.registryRemoved, true)
+  assert.equal(registry.get('ws-04'), undefined)
+  assert.equal(exists(a1.dir), false)
+  assert.equal(exists(a1.cache), false)
+  await rm(fx.base, { recursive: true, force: true })
+})
+
+test('恢复会话后自动重新挂接并通过 api-session/added 通知前端（免重启立即可见）', async () => {
+  const fx = await makeFixture()
+  const a1 = await fx.addSession(IDS.s1, fx.wsA, { size: 64 })
+  const registry = makeRegistry({ workspaces: [{ id: 'ws-a', title: '工作区A', path: fx.wsA, sessionIds: [IDS.s1] }] })
+  const ws = registry.get('ws-a')
+  ws.attachSession = async function (id) { if (!this.sessionIds.includes(id)) this.sessionIds.push(id) }
+  const host = makeCtx({ registry, snapshots: fx.snapshots })
+  const origGet = host.ctx.get.bind(host.ctx)
+  host.ctx.get = (name) => name === 'sessionController'
+    ? { list: async () => ({ items: [{ sessionId: IDS.s1, agentAvailable: false, updatedAt: Date.now(), running: false, blank: false }] }) }
+    : origGet(name)
+
+  const del = await deleteSession(host.ctx, { sessionId: IDS.s1, dshHome: fx.dshHome, ...fast })
+  assert.equal(del.ok, true, JSON.stringify(del))
+  assert.equal(exists(a1.dir), false)
+  assert.equal(registry.get('ws-a').sessionIds.includes(IDS.s1), false)
+
+  const restored = await restoreTrashEntry(host.ctx, fx.dshHome, del.trash.entryId)
+  assert.equal(restored.ok, true, JSON.stringify(restored))
+  assert.equal(exists(a1.dir), true)
+  assert.equal(registry.get('ws-a').sessionIds.includes(IDS.s1), true, '会话应自动挂回原工作区')
+  assert.ok(restored.reattached.includes(IDS.s1))
+  assert.ok(restored.announced.includes(IDS.s1), '应通过 sessionController 摘要通知前端')
+  assert.ok(host.emitted.some(e => e[0] === 'api-session/added' && e[1] && e[1].sessionId === IDS.s1))
+  assert.match(restored.message, /会话已重新出现在列表中/)
+  await rm(fx.base, { recursive: true, force: true })
+})
+
+test('恢复工作区后通过 registry.create 重建工作区并挂回全部会话', async () => {
+  const fx = await makeFixture()
+  await fx.addSession(IDS.s1, fx.wsA, { size: 64 })
+  await fx.addSession(IDS.s2, fx.wsA, { size: 64 })
+  const registry = makeRegistry04({ workspaces: [{ id: 'ws-04', title: '工作区 0.4', path: fx.wsA, sessionIds: [IDS.s1, IDS.s2] }] })
+  const host = makeCtx({ registry, snapshots: fx.snapshots })
+  const origGet = host.ctx.get.bind(host.ctx)
+  host.ctx.get = (name) => name === 'sessionController'
+    ? { list: async () => ({ items: [
+      { sessionId: IDS.s1, agentAvailable: false, updatedAt: Date.now(), running: false, blank: false },
+      { sessionId: IDS.s2, agentAvailable: false, updatedAt: Date.now(), running: false, blank: false },
+    ] }) }
+    : origGet(name)
+
+  const del = await deleteWorkspace(host.ctx, { workspaceId: 'ws-04', dshHome: fx.dshHome, ...fast })
+  assert.equal(del.ok, true, JSON.stringify(del))
+  const restored = await restoreTrashEntry(host.ctx, fx.dshHome, del.trash.entryId)
+  assert.equal(restored.ok, true, JSON.stringify(restored))
+  assert.equal(restored.workspaceRecreated, true)
+  assert.deepEqual([...restored.reattached].sort(), [IDS.s1, IDS.s2].sort())
+  assert.ok(registry.calls.some(c => c[0] === 'create' && c[1] === fx.wsA))
+  assert.equal(registry.list().some(ws => ws.title === '工作区 0.4' && ws.sessionIds.length === 2), true)
+  assert.equal(host.emitted.filter(e => e[0] === 'api-session/added').length, 2)
+  assert.match(restored.message, /重建工作区/)
+  await rm(fx.base, { recursive: true, force: true })
 })

@@ -659,11 +659,11 @@ test('菜单入口：会话菜单与工作区菜单提供「暂存区设置…�
   assert.equal(sessionSettings.target, 'session')
   assert.equal(workspaceSettings.target, 'workspace')
   const sItem = sessionSettings.resolve({ sessionId: S1 })[0]
-  assert.equal(sItem.label, '彻底删除：暂存区设置…')
+  assert.equal(sItem.label, '彻底删除：暂存区与清理中心…')
   assert.equal(sItem.danger, false)
   assert.equal(typeof sItem.run, 'function')
   const wItem = workspaceSettings.resolve({ workspaceId: 'ws-a' })[0]
-  assert.equal(wItem.label, '彻底删除：暂存区设置…')
+  assert.equal(wItem.label, '彻底删除：暂存区与清理中心…')
 
   sItem.run()
   assert.equal(api.getState().open, true)
@@ -672,7 +672,7 @@ test('菜单入口：会话菜单与工作区菜单提供「暂存区设置…�
   assert.equal(api.getState().phase, 'confirm')
   const Dialog = overlay().type
   let tree = Dialog()
-  assert.match(textOf(tree), /彻底删除 · 插件设置/)
+  assert.match(textOf(tree), /彻底删除 · 暂存区与清理中心/)
   assert.match(textOf(tree), /当前暂存区：D:\\dsh-purge-delete-trash/)
   const input = findAll(tree, n => n.type === 'input' && n.props.type === 'text')[0]
   assert.equal(input.props.value, 'D:\\dsh-purge-delete-trash')
@@ -687,4 +687,53 @@ test('菜单入口：会话菜单与工作区菜单提供「暂存区设置…�
   assert.equal(api.getState().open, true, '独立设置面板保存后保持打开，显示新位置')
   findAll(tree, n => n.type === 'button' && textOf(n) === '关闭')[0].props.onClick()
   assert.equal(api.getState().open, false)
+})
+
+test('暂存区 / 清理中心面板：列出现有暂存条目并可单条恢复', async () => {
+  const restorePosts = []
+  const entries = [{
+    entryId: 'trash-123-abc', time: Date.now() - 5000, expiresAt: Date.now() + 24 * 60 * 60 * 1000 + 60000,
+    kind: 'workspace', workspaceId: 'ws-a', workspaceTitle: '工作区A', workspacePath: 'D:\\work-a',
+    itemCount: 2, sizeBytes: 2048, items: [],
+  }]
+  const { exports } = await loadClient({
+    fetchImpl: (url, init) => {
+      if (url.includes('/state')) return jsonResponse(200, { ok: true, token: 'tok-panel' })
+      if (url.includes('/api/trash') && (!init || init.method !== 'POST')) return jsonResponse(200, { ok: true, entries, trashDir: 'D:\\dsh-purge-delete-trash' })
+      if (init && init.method === 'POST' && url.includes('/restore-trash')) {
+        restorePosts.push(JSON.parse(init.body))
+        return jsonResponse(200, { ok: true, restored: ['a', 'b'], remaining: 0, message: '已恢复 2 项并重建工作区，会话已重新出现在列表中' })
+      }
+      return jsonResponse(404, null)
+    },
+  })
+  let overlay = null
+  exports.apply({
+    effect(fn) { return fn() },
+    slots: { inject(name, fn) { fn() }, register(meta, Component) { if (meta.name === 'shell.overlay') overlay = Component; return () => {} } },
+    contextMenus: { register() { return () => {} }, notify() {} },
+  })
+  const api = exports.__internals
+  api.openSettingsDialog()
+  await tick(10)
+  const Dialog = overlay().type
+  let tree = Dialog()
+  let text = textOf(tree)
+  assert.match(text, /暂存区记录（7 天内可恢复）/)
+  assert.match(text, /工作区：工作区A/)
+  assert.match(text, /2 项/)
+  assert.match(text, /2\.0 KB/)
+  assert.match(text, /保留剩余 1 天/)
+
+  const restoreBtn = findAll(tree, n => n.type === 'button' && textOf(n) === '恢复')[0]
+  assert.ok(restoreBtn)
+  restoreBtn.props.onClick()
+  await tick(10)
+  assert.deepEqual(restorePosts, [{ entryId: 'trash-123-abc', confirm: true }])
+  tree = Dialog()
+  text = textOf(tree)
+  assert.match(text, /已恢复 2 项并重建工作区/)
+  assert.match(text, /暂存区为空/)
+  assert.equal(api.getState().trashEntries.length, 0)
+  api.closeDialog()
 })

@@ -2,7 +2,7 @@
 
 ![dsh-purge-delete：DSH 彻底删除插件](./docs/banner.svg)
 
-DeepSeek Harness（DSH 0.3.x）插件：**彻底删除**会话或工作区（可恢复版：会话数据进插件暂存区保留 7 天，工作区文件夹进 Windows 系统回收站）。
+DeepSeek Harness（DSH 0.3.x / 0.4.x）插件：**彻底删除**会话或工作区（可恢复版：会话数据进插件暂存区保留 7 天，工作区文件夹进 Windows 系统回收站）。
 
 > 非官方社区插件，与 DeepSeek 官方无关；与市场上的 `dsh-purge`（破甲/提示词类或同名删除类）插件**完全隔离**：使用独立的插件 id `dsh-purge-delete` 与命令 `/purge-delete`，不改写任何官方文件，也不会覆盖 `/purge` 命令。
 
@@ -18,7 +18,7 @@ DeepSeek Harness（DSH 0.3.x）插件：**彻底删除**会话或工作区（可
 
 **默认不会删除**：工作区实体文件夹中的文件、其他工作区、共享附件库（`<DSH_HOME>/attachments`）。只有显式勾选「同时删除工作区文件夹」或使用 `--delete-folder` 时才会把该工作区文件夹移入系统回收站。
 
-**如何找回**：删除成功的 toast 带「恢复」按钮（会话/工作区会话数据）；也可用 `/purge-delete trash` 查看暂存区、`/purge-delete restore last` 恢复最近一次。工作区文件夹在 Windows 回收站里右键「还原」。暂存区 7 天后自动清除、清空回收站后无法找回；恢复会话数据后需重启 DSH 才会重新出现在会话列表。
+**如何找回**：删除成功的 toast 带「恢复」按钮（会话/工作区会话数据）；也可在会话/工作区菜单的「彻底删除：暂存区与清理中心…」面板查看暂存条目、占用空间、剩余保留时间并一键恢复；命令 `/purge-delete trash` 与 `/purge-delete restore last` 同样可用。恢复后会尝试自动重新挂回工作区并刷新会话列表，无需重启 DSH（若宿主环境不支持自动刷新，仍会提示重启）。暂存区 7 天后自动清除、清空回收站后无法找回；若删除工作区时同时把文件夹移入了系统回收站，请先从回收站还原文件夹，再恢复该工作区的会话数据。
 
 ## 确认与失败反馈
 
@@ -42,9 +42,19 @@ DeepSeek Harness（DSH 0.3.x）插件：**彻底删除**会话或工作区（可
 - 工作区删除覆盖：注册表登记的会话、同 `cwd` 的会话、以及 `sessions/<projectKey(path)>/` 下实际存在的全部会话目录（含归档、子代理、未登记孤儿目录）；随后清理空的会话目录。
 - 移动后复查是否被宿主写回（`resurrected`），写回即判定失败。
 - 未完成的工作区清理（含 `deleteFolder` 标记）登记在 `<DSH_HOME>/purge-delete-pending.json`：界面重试或宿主重启后自动补删残留（包括上次失败的文件夹回收站操作）。
-- 客户端删除请求走宿主本地回环路由：要求自定义请求头 `x-dsh-purge-delete: 1` + 每次启动随机令牌 `x-dsh-purge-delete-token`，并做同源/跨站检查、不提供 CORS。
+- 客户端删除请求走宿主本地回环路由：要求自定义请求头 `x-dsh-purge-delete: 1` + 每次启动随机令牌 `x-dsh-purge-delete-token`，并做同源/跨站检查、不提供 CORS；所有路由同时显式声明 `auth: 'required'`，接入 DSH 官方路由准入（`webServer` 要求已认证 Peer）。
 
-## 安装（本地目录）
+## 安装
+
+### 从 npm 安装（推荐）
+
+```powershell
+dsh plugin --profile web add dsh-purge-delete
+```
+
+也可以在 DSH 插件市场搜索 `dsh-purge-delete` 一键安装。安装或更新后需要**完全退出并重启 DSH**（客户端 bundle 不会热加载）。
+
+### 本地目录安装（开发 / 调试）
 
 方式一：DSH 插件设置里选择「从本地目录安装」，指向本目录（若当前版本支持）。
 
@@ -62,6 +72,7 @@ node .\scripts\install.mjs --uninstall
 
 - 会话菜单 `…` → 红色「彻底删除会话」→ 核对目标 → 勾选「我已知晓，暂存区 7 天后或清空回收站后不可恢复」→「彻底删除」；成功后 toast 可点「恢复」。
 - 工作区菜单 `…` → 红色「彻底删除工作区」→ 核对目标 → 如需连同工作区文件夹一起处理掉，再勾选「同时删除工作区文件夹及其中的所有文件」（移入系统回收站，可还原）→ 勾选「我已知晓…」→「彻底删除」/「彻底删除（含文件夹）」。
+- 清理中心：会话/工作区菜单 `…` → 「彻底删除：暂存区与清理中心…」→ 查看暂存条目、占用空间与剩余保留时间 → 点「恢复」即可从暂存区找回；恢复后会话会自动刷新到列表（无需重启 DSH）。
 - 命令（需显式 `--confirm`，且不能在属于目标工作区的会话里删除该工作区）：
 
 ```
@@ -95,7 +106,7 @@ dsh-purge-delete/
 - 插件暂存区：默认 `<DSH_HOME>/purge-delete-trash/trash-<时间>-<随机>/`（`meta.json` + `log-*` 会话日志目录 / `cache-*.json` 投影缓存），保留 7 天，过期自动清理。
   - **自定义暂存区位置**（可放到 C 盘以外的磁盘，不占 C 盘空间）有三种入口：
     1. **界面按钮**：删除确认框底部显示「插件暂存区：<路径>」+「更改位置…」按钮，点开可直接输入新路径并保存（或「恢复默认」）。
-    2. **设置面板入口**：会话行 `…` 菜单 / 工作区行 `…` 菜单里的「彻底删除：暂存区设置…」，无需触发删除即可打开独立设置面板，查看/修改/恢复默认暂存区位置。
+    2. **清理中心入口**：会话行 `…` 菜单 / 工作区行 `…` 菜单里的「彻底删除：暂存区与清理中心…」，无需触发删除即可打开独立面板，查看暂存条目并单条恢复，以及查看/修改/恢复默认暂存区位置。
     3. **命令 / 配置文件**：`/purge-delete config trash D:\dsh-purge-delete-trash`；或直接编辑 `<DSH_HOME>/purge-delete-config.json` 的 `{ "trashDir": "D:\\dsh-purge-delete-trash" }`；环境变量 `DSH_PURGE_DELETE_TRASH_DIR` 优先级最高。命令行用 `/purge-delete config` 或 `/purge-delete trash` 查看当前生效位置。
   - 修改位置时旧暂存条目会自动迁移（同盘 rename；跨盘复制后删除，不占双份空间）；`config trash default` 恢复默认。暂存区路径校验：必须是绝对路径，不能是盘符根，不能位于 `<DSH_HOME>/sessions` 或 `<DSH_HOME>/storages` 内部。
 - 审计日志：`<DSH_HOME>/purge-delete.log`；未完成台账：`<DSH_HOME>/purge-delete-pending.json`；插件配置：`<DSH_HOME>/purge-delete-config.json`。
@@ -105,16 +116,17 @@ dsh-purge-delete/
 
 ```powershell
 cd dsh-purge-delete
-node --check lib/core.js && node --check lib/index.js && node --check lib/client.js
-node --test test/
+npm run check
+npm test
 ```
 
 测试全部在临时目录的隔离假 `DSH_HOME` 上运行，不接触真实会话数据；系统回收站在测试中用假实现替代，避免污染真实回收站。
 
 ## 兼容性
 
-- 目标：DSH `0.3.0-rc.3`（已按该版本宿主源码中的公开接口/插槽核对：`workspaceRegistry`、`workspace/session-activity`、`workspace/session-stop`、`api-session/removed`、`webServer.register`、`commands.register`、`ctx.contextMenus` 的 `session`/`workspace` 目标、`shell.overlay` 插槽）。
-- 默认使用宿主 `webServer` 的 required 准入；若后续宿主版本改动菜单目标或服务名，需要按新版本复核。
+- 目标：DSH `>=0.3.0-rc.3 <0.4.0 || >=0.4.0-rc.1 <0.5.0`（已核对 `workspaceRegistry`、`workspace/session-activity`、`workspace/session-stop`、`api-session/removed`/`api-session/added`、`webServer.register`、`commands.register`、`ctx.contextMenus` 的 `session`/`workspace` 目标、`shell.overlay` 插槽）。
+- DSH 0.4 适配：工作区目录改为通过 `defaultEnvironmentId` 与 `registry.environments.mainDirectory()` 解析，同时兼容 0.3 的 `workspace.path`；恢复会话后会尝试通过 `workspace.attachSession` 与 `sessionController.list` 自动刷新前端列表。
+- 若后续宿主版本改动菜单目标或服务名，需要按新版本复核。
 - Windows 回收站功能仅在 Windows 生效（非 Windows 会拒绝 `deleteFolder` 并提示原因）。
 
 ## 许可证

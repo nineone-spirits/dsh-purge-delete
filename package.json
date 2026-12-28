@@ -1,7 +1,7 @@
 {
   "name": "dsh-purge-delete",
-  "version": "0.3.0",
-  "description": "DSH 彻底删除插件：在会话/工作区菜单中新增「彻底删除」——会话日志与投影缓存移入插件暂存区保留 7 天可恢复，工作区经宿主注册表移除且可选把文件夹移入 Windows 系统回收站；支持自定义暂存区位置与 /purge-delete 命令。",
+  "version": "0.4.0",
+  "description": "DSH 彻底删除插件（兼容 0.3 / 0.4）：在会话/工作区菜单中新增「彻底删除」——会话日志与投影缓存移入插件暂存区保留 7 天可恢复，暂存区 / 清理中心面板可查看并恢复记录，工作区经宿主注册表移除且可选把文件夹移入 Windows 系统回收站；支持自定义暂存区位置与 /purge-delete 命令。",
   "license": "MIT",
   "author": "NineOne Spirits (九一的酒) <271921423+nineone-spirits@users.noreply.github.com>",
   "repository": {
@@ -39,7 +39,7 @@
   },
   "scripts": {
     "check": "node --check lib/index.js && node --check lib/core.js && node --check lib/client.js",
-    "test": "node --test test/"
+    "test": "node --test test/core.test.mjs test/routes.test.mjs test/client.test.mjs"
   },
   "dsh": {
     "bundle": {
@@ -53,7 +53,7 @@
       ]
     },
     "compatibility": {
-      "dsh": ">=0.3.0-rc.3 <0.4.0"
+      "dsh": ">=0.3.0-rc.3 <0.4.0 || >=0.4.0-rc.1 <0.5.0"
     }
   }
 }
