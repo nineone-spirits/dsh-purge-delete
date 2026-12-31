@@ -103,13 +103,17 @@ async function makeHostEnv() {
 const HOST = '127.0.0.1:3080'
 const SAME = { host: HOST, origin: 'http://127.0.0.1:3080', 'sec-fetch-site': 'same-origin' }
 
-test('宿主插件注册 7 条私有路由与 /purge-delete 命令', async () => {
+test('宿主插件注册 11 条私有路由与 /purge-delete 命令', async () => {
   const env = await makeHostEnv()
   assert.deepEqual([...env.routes.keys()].sort(), [
+    '/dsh-purge-delete/api/cleanup',
+    '/dsh-purge-delete/api/cleanup/scan',
     '/dsh-purge-delete/api/delete-session',
     '/dsh-purge-delete/api/delete-workspace',
     '/dsh-purge-delete/api/inspect',
+    '/dsh-purge-delete/api/open-folder',
     '/dsh-purge-delete/api/restore-trash',
+    '/dsh-purge-delete/api/settings',
     '/dsh-purge-delete/api/state',
     '/dsh-purge-delete/api/trash',
     '/dsh-purge-delete/api/trash-dir',
@@ -504,4 +508,75 @@ test('POST /delete-workspace 不带 deleteFolder 时保留工作区文件夹', a
   assert.equal(env.services.workspaceRegistry.get('ws-a'), undefined)
   env.dispose()
   await rm(env.base, { recursive: true, force: true })
+})
+
+test('P0 路由：/trash 返回配置与统计，/settings 更新设置，/cleanup 扫描与清理，/open-folder 鉴权', async () => {
+  const env = await makeHostEnv()
+  const authHeaders = token => ({ ...SAME, 'x-dsh-purge-delete': '1', 'x-dsh-purge-delete-token': token })
+  const token = (await callRoute(env.routes.get('/dsh-purge-delete/api/state'), { headers: { host: HOST } })).json.token
+  try {
+    const del = await callRoute(env.routes.get('/dsh-purge-delete/api/delete-session'), {
+      method: 'POST', headers: authHeaders(token), body: { sessionId: SESSION_A, confirm: true },
+    })
+    assert.equal(del.status, 200)
+    assert.equal(del.json.ok, true, JSON.stringify(del.json))
+
+    const trash = await callRoute(env.routes.get('/dsh-purge-delete/api/trash'), { headers: { host: HOST } })
+    assert.equal(trash.status, 200)
+    assert.equal(trash.json.ok, true)
+    assert.equal(trash.json.config.retentionDays, 7)
+    assert.equal(trash.json.config.maxBytes, 0)
+    assert.equal(trash.json.config.autoCleanOnStartup, true)
+    assert.ok(trash.json.stats && trash.json.stats.entryCount === 1 && trash.json.stats.currentBytes > 0)
+    assert.match(trash.json.entries[0].items[0].sha256, /^[0-9a-f]{64}$/)
+
+    const settings = env.routes.get('/dsh-purge-delete/api/settings')
+    const settingsNoToken = await callRoute(settings, { method: 'POST', headers: { ...SAME }, body: { confirm: true, retentionDays: 2 } })
+    assert.equal(settingsNoToken.status, 403)
+    const settingsNoConfirm = await callRoute(settings, { method: 'POST', headers: authHeaders(token), body: { retentionDays: 2 } })
+    assert.equal(settingsNoConfirm.status, 400)
+    const settingsBad = await callRoute(settings, { method: 'POST', headers: authHeaders(token), body: { confirm: true, retentionDays: 99 } })
+    assert.equal(settingsBad.status, 400)
+    const settingsOk = await callRoute(settings, {
+      method: 'POST', headers: authHeaders(token),
+      body: { confirm: true, retentionDays: 2, maxBytes: 100 * 1024 * 1024, autoCleanOnStartup: false },
+    })
+    assert.equal(settingsOk.status, 200)
+    assert.equal(settingsOk.json.ok, true)
+    assert.equal(settingsOk.json.config.retentionDays, 2)
+    assert.equal(settingsOk.json.config.maxBytes, 100 * 1024 * 1024)
+    assert.equal(settingsOk.json.config.autoCleanOnStartup, false)
+    assert.equal(settingsOk.json.updatedEntries, 1)
+    const trashAfter = await callRoute(env.routes.get('/dsh-purge-delete/api/trash'), { headers: { host: HOST } })
+    assert.equal(trashAfter.json.config.retentionDays, 2)
+    assert.equal(trashAfter.json.entries[0].expiresAt - trashAfter.json.entries[0].time, 2 * 24 * 60 * 60 * 1000)
+
+    const scan = await callRoute(env.routes.get('/dsh-purge-delete/api/cleanup/scan'), { headers: { host: HOST } })
+    assert.equal(scan.status, 200)
+    assert.equal(scan.json.ok, true)
+    const ids = scan.json.categories.map(c => c.id)
+    assert.deepEqual(ids, ['expired-trash', 'empty-dirs', 'orphan-caches', 'pending-workspaces'])
+    assert.equal(scan.json.categories.find(c => c.id === 'pending-workspaces').safe, false)
+
+    const cleanupRoute = env.routes.get('/dsh-purge-delete/api/cleanup')
+    const cleanupNoToken = await callRoute(cleanupRoute, { method: 'POST', headers: { ...SAME }, body: { confirm: true } })
+    assert.equal(cleanupNoToken.status, 403)
+    const cleanupUnknown = await callRoute(cleanupRoute, { method: 'POST', headers: authHeaders(token), body: { confirm: true, categories: ['nope'] } })
+    assert.equal(cleanupUnknown.status, 400)
+    const cleanupOk = await callRoute(cleanupRoute, {
+      method: 'POST', headers: authHeaders(token),
+      body: { confirm: true, categories: ['expired-trash', 'empty-dirs', 'orphan-caches'] },
+    })
+    assert.equal(cleanupOk.status, 200)
+    assert.equal(cleanupOk.json.ok, true)
+    assert.equal(typeof cleanupOk.json.cleanedAt, 'number')
+
+    const openNoToken = await callRoute(env.routes.get('/dsh-purge-delete/api/open-folder'), {
+      method: 'POST', headers: { ...SAME }, body: { target: 'trash' },
+    })
+    assert.equal(openNoToken.status, 403)
+  } finally {
+    env.dispose()
+    await rm(env.base, { recursive: true, force: true })
+  }
 })

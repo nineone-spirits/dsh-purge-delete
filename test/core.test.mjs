@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtemp, mkdir, writeFile, readFile, rm, access, symlink, readdir, rename } from 'node:fs/promises'
+import { mkdtemp, mkdir, writeFile, readFile, rm, access, symlink, readdir, rename, utimes } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 import { existsSync } from 'node:fs'
@@ -9,6 +9,7 @@ import {
   projectKey, encodeSegment, decodeSegment, isSafeId, assertInsideRoot, checkFolderDeletionGuard, PurgeError,
   listTrash, restoreTrashEntry, restoreLatestTrash, purgeExpiredTrash, TRASH_DIR,
   getTrashConfig, setTrashDir, resolveTrashDir, checkTrashDirGuard, CONFIG_FILE, TRASH_DIR_ENV, getWorkspacePath,
+  updatePluginSettings, getTrashStats, enforceTrashQuota, scanCleanup, cleanupNow, inspectGitState, RESTORE_BACKUP_DIR,
 } from '../lib/core.js'
 
 /** 模拟系统回收站（测试用）：把目录真实移走来模拟进入回收站，并记录调用。 */
@@ -1085,4 +1086,250 @@ test('恢复工作区后通过 registry.create 重建工作区并挂回全部会
   assert.equal(host.emitted.filter(e => e[0] === 'api-session/added').length, 2)
   assert.match(restored.message, /重建工作区/)
   await rm(fx.base, { recursive: true, force: true })
+})
+
+const DAY = 24 * 60 * 60 * 1000
+
+test('P0-2 清理设置：保留天数、容量上限、启动自动清理与统计', async () => {
+  const fx = await makeFixture()
+  await fx.addSession(IDS.s1, fx.wsA, { size: 128 })
+  await fx.addSession(IDS.s2, fx.wsA, { size: 128 })
+  const registry = makeRegistry({ workspaces: [{ id: 'ws-a', title: 'A', path: fx.wsA, sessionIds: [IDS.s1, IDS.s2] }] })
+  const { ctx } = makeCtx({ registry, snapshots: fx.snapshots })
+  try {
+    const cfg0 = await getTrashConfig(fx.dshHome)
+    assert.equal(cfg0.retentionDays, 7)
+    assert.equal(cfg0.maxBytes, 0)
+    assert.equal(cfg0.autoCleanOnStartup, true)
+
+    const bad = await updatePluginSettings(fx.dshHome, { retentionDays: 0 })
+    assert.equal(bad.ok, false)
+    assert.equal(bad.code, 'bad-request')
+
+    const del1 = await deleteSession(ctx, { sessionId: IDS.s1, dshHome: fx.dshHome, ...fast })
+    assert.equal(del1.ok, true, JSON.stringify(del1))
+    const upd = await updatePluginSettings(fx.dshHome, { retentionDays: 3, maxBytes: 0, autoCleanOnStartup: false })
+    assert.equal(upd.ok, true, JSON.stringify(upd))
+    assert.equal(upd.config.retentionDays, 3)
+    assert.equal(upd.config.autoCleanOnStartup, false)
+    assert.equal(upd.updatedEntries, 1, '已有暂存条目到期时间应随保留天数同步更新')
+    let entries = await listTrash(fx.dshHome)
+    assert.equal(entries[0].expiresAt - entries[0].time, 3 * DAY)
+
+    const del2 = await deleteSession(ctx, { sessionId: IDS.s2, dshHome: fx.dshHome, ...fast })
+    assert.equal(del2.ok, true, JSON.stringify(del2))
+    entries = await listTrash(fx.dshHome)
+    const newest = entries.find(e => e.entryId === del2.trash.entryId)
+    assert.equal(newest.expiresAt - newest.time, 3 * DAY, '新删除的条目应使用配置的保留天数')
+
+    const stats = await getTrashStats(fx.dshHome)
+    assert.equal(stats.entryCount, 2)
+    assert.ok(stats.currentBytes > 0)
+    assert.equal(stats.freedBytes, 0)
+
+    const quota = await enforceTrashQuota(fx.dshHome, 1)
+    assert.equal(quota.ok, true)
+    assert.equal(quota.evicted.length, 2, '容量上限为 1 字节时应从旧到新清完所有条目')
+    assert.equal((await listTrash(fx.dshHome)).length, 0)
+    const statsAfter = await getTrashStats(fx.dshHome)
+    assert.equal(statsAfter.entryCount, 0)
+    assert.equal(statsAfter.currentBytes, 0)
+    assert.ok(statsAfter.freedBytes > 0)
+    assert.equal(statsAfter.purgedEntries, 2)
+  } finally {
+    await rm(fx.base, { recursive: true, force: true })
+  }
+})
+
+test('P0-1 清理中心一键体检与清理：过期暂存/空目录/无主缓存，不碰活动会话与工作区文件', async () => {
+  const fx = await makeFixture()
+  const a1 = await fx.addSession(IDS.s1, fx.wsA, { size: 128 })
+  const a2 = await fx.addSession(IDS.s2, fx.wsA, { size: 128 })
+  const registry = makeRegistry({ workspaces: [{ id: 'ws-a', title: 'A', path: fx.wsA, sessionIds: [IDS.s1, IDS.s2] }] })
+  const { ctx } = makeCtx({ registry, snapshots: fx.snapshots })
+  try {
+    const del = await deleteSession(ctx, { sessionId: IDS.s1, dshHome: fx.dshHome, ...fast })
+    assert.equal(del.ok, true, JSON.stringify(del))
+    const trashRoot = await resolveTrashDir(fx.dshHome)
+    const metaPath = path.join(trashRoot, del.trash.entryId, 'meta.json')
+    const meta = JSON.parse(await readFile(metaPath, 'utf8'))
+    meta.expiresAt = Date.now() - 1000
+    await writeFile(metaPath, JSON.stringify(meta, null, 2))
+
+    const sessionsRoot = path.join(fx.dshHome, 'sessions')
+    const emptySessionDir = path.join(sessionsRoot, projectKey(fx.wsA), 'empty-session-dir')
+    const emptyProjectDir = path.join(sessionsRoot, '--empty-project--')
+    await mkdir(emptySessionDir, { recursive: true })
+    await mkdir(emptyProjectDir, { recursive: true })
+
+    const cacheRoot = path.join(fx.dshHome, 'storages', 'session_projcache', 'sessions')
+    const oldOrphan = path.join(cacheRoot, encodeSegment(IDS.orphan) + '.json')
+    const freshOrphanId = 'session-88888888-8888-4888-8888-888888888888'
+    const freshOrphan = path.join(cacheRoot, encodeSegment(freshOrphanId) + '.json')
+    await writeFile(oldOrphan, '{"orphan":true}')
+    await writeFile(freshOrphan, '{"fresh":true}')
+    const oldTime = new Date(Date.now() - 2 * DAY)
+    await utimes(oldOrphan, oldTime, oldTime)
+
+    const scan = await scanCleanup(ctx, fx.dshHome)
+    assert.equal(scan.ok, true)
+    const byId = Object.fromEntries(scan.categories.map(c => [c.id, c]))
+    assert.equal(byId['expired-trash'].count, 1)
+    assert.ok(byId['expired-trash'].bytes > 0)
+    assert.ok(byId['empty-dirs'].count >= 2)
+    assert.equal(byId['orphan-caches'].count, 1, '只应命中超过 24 小时且无对应会话的缓存')
+    assert.equal(byId['orphan-caches'].items[0].sessionId, IDS.orphan)
+    assert.equal(byId['pending-workspaces'].safe, false, '未完成清理台账必须显式确认')
+    assert.ok(scan.totalReclaimableBytes > 0)
+
+    const report = await cleanupNow(ctx, fx.dshHome, { categories: ['expired-trash', 'empty-dirs', 'orphan-caches'] })
+    assert.equal(report.ok, true, JSON.stringify(report))
+    assert.equal(report.cleaned.expiredTrash, 1)
+    assert.equal(report.cleaned.orphanCaches, 1)
+    assert.ok(report.cleaned.emptyDirs >= 2)
+    assert.ok(report.freedBytes > 0)
+    assert.equal(report.failures.length, 0)
+    assert.equal((await listTrash(fx.dshHome)).length, 0)
+    assert.equal(exists(oldOrphan), false)
+    assert.equal(exists(freshOrphan), true, '新近无主缓存不应被误删')
+    assert.equal(exists(emptySessionDir), false)
+    assert.equal(exists(emptyProjectDir), false)
+    assert.equal(exists(a2.dir), true, '活动会话目录必须保留')
+    assert.equal(exists(a2.cache), true)
+    assert.equal(await readFile(path.join(fx.wsA, 'keep-me.txt'), 'utf8'), 'workspace file must survive')
+  } finally {
+    await rm(fx.base, { recursive: true, force: true })
+  }
+})
+
+test('P0-3 恢复冲突处理（自动重命名/备份/跳过）与 SHA-256 完整性校验', async () => {
+  {
+    const fx = await makeFixture()
+    const a1 = await fx.addSession(IDS.s1, fx.wsA, { size: 128 })
+    const registry = makeRegistry({ workspaces: [{ id: 'ws-a', title: 'A', path: fx.wsA, sessionIds: [IDS.s1] }] })
+    const { ctx } = makeCtx({ registry, snapshots: fx.snapshots })
+    try {
+      const del = await deleteSession(ctx, { sessionId: IDS.s1, dshHome: fx.dshHome, ...fast })
+      assert.equal(del.ok, true, JSON.stringify(del))
+      const entry = (await listTrash(fx.dshHome))[0]
+      assert.equal(entry.items.length, 2)
+      for (const item of entry.items) assert.match(item.sha256 || '', /^[0-9a-f]{64}$/, '移入暂存区时应记录 SHA-256 清单')
+
+      await mkdir(a1.dir, { recursive: true })
+      await writeFile(path.join(a1.dir, 'session.v4.jsonl.zstd'), 'LOCAL-LOG')
+      await writeFile(a1.cache, 'LOCAL-CACHE')
+
+      const fail = await restoreTrashEntry(ctx, fx.dshHome, entry.entryId)
+      assert.equal(fail.ok, false)
+      assert.equal(fail.code, 'restore-conflict')
+      assert.equal(fail.conflicts.length, 2)
+      assert.equal(fail.remaining, 2)
+      assert.equal((await listTrash(fx.dshHome)).length, 1, '冲突失败后条目应保留在暂存区')
+
+      const renamed = await restoreTrashEntry(ctx, fx.dshHome, entry.entryId, { onConflict: 'rename' })
+      assert.equal(renamed.ok, true, JSON.stringify(renamed))
+      assert.equal(renamed.restored.length, 2)
+      assert.ok(renamed.restored.every(p => p.includes('.restored-')))
+      assert.equal(await readFile(path.join(a1.dir, 'session.v4.jsonl.zstd'), 'utf8'), 'LOCAL-LOG', '原路径文件必须保持不动')
+      assert.equal(await readFile(a1.cache, 'utf8'), 'LOCAL-CACHE')
+      assert.equal((await listTrash(fx.dshHome)).length, 0)
+      assert.match(renamed.message, /自动重命名/)
+      assert.ok(renamed.verified >= 0)
+    } finally {
+      await rm(fx.base, { recursive: true, force: true })
+    }
+  }
+  {
+    const fx = await makeFixture()
+    const a1 = await fx.addSession(IDS.s1, fx.wsA, { size: 128 })
+    const registry = makeRegistry({ workspaces: [{ id: 'ws-a', title: 'A', path: fx.wsA, sessionIds: [IDS.s1] }] })
+    const { ctx } = makeCtx({ registry, snapshots: fx.snapshots })
+    try {
+      const del = await deleteSession(ctx, { sessionId: IDS.s1, dshHome: fx.dshHome, ...fast })
+      const entry = (await listTrash(fx.dshHome))[0]
+      await mkdir(a1.dir, { recursive: true })
+      await writeFile(path.join(a1.dir, 'session.v4.jsonl.zstd'), 'LOCAL-LOG')
+      await writeFile(a1.cache, 'LOCAL-CACHE')
+      const backedUp = await restoreTrashEntry(ctx, fx.dshHome, entry.entryId, { onConflict: 'backup' })
+      assert.equal(backedUp.ok, true, JSON.stringify(backedUp))
+      assert.ok(backedUp.backupDir && backedUp.backupDir.includes(RESTORE_BACKUP_DIR))
+      assert.equal(backedUp.restored.length, 2)
+      assert.ok(backedUp.restored.every(p => p.startsWith(backedUp.backupDir)))
+      assert.equal(await readFile(path.join(a1.dir, 'session.v4.jsonl.zstd'), 'utf8'), 'LOCAL-LOG')
+      assert.equal(await readFile(a1.cache, 'utf8'), 'LOCAL-CACHE')
+      assert.match(backedUp.message, /备份目录/)
+    } finally {
+      await rm(fx.base, { recursive: true, force: true })
+    }
+  }
+  {
+    const fx = await makeFixture()
+    const a1 = await fx.addSession(IDS.s1, fx.wsA, { size: 128 })
+    const registry = makeRegistry({ workspaces: [{ id: 'ws-a', title: 'A', path: fx.wsA, sessionIds: [IDS.s1] }] })
+    const { ctx } = makeCtx({ registry, snapshots: fx.snapshots })
+    try {
+      const del = await deleteSession(ctx, { sessionId: IDS.s1, dshHome: fx.dshHome, ...fast })
+      const entry = (await listTrash(fx.dshHome))[0]
+      await writeFile(a1.cache, 'LOCAL-CACHE')
+      const skipped = await restoreTrashEntry(ctx, fx.dshHome, entry.entryId, { onConflict: 'skip' })
+      assert.equal(skipped.ok, true, JSON.stringify(skipped))
+      assert.equal(skipped.restored.length, 1)
+      assert.equal(skipped.skipped.length, 1)
+      assert.equal(skipped.remaining, 1)
+      assert.equal(await readFile(a1.cache, 'utf8'), 'LOCAL-CACHE')
+      assert.equal(exists(path.join(a1.dir, 'session.v4.jsonl.zstd')), true, '不冲突的日志项应正常恢复')
+      assert.equal((await listTrash(fx.dshHome))[0].items.length, 1, '跳过的项目应留在暂存区')
+      assert.match(skipped.message, /跳过/)
+    } finally {
+      await rm(fx.base, { recursive: true, force: true })
+    }
+  }
+  {
+    const fx = await makeFixture()
+    await fx.addSession(IDS.s1, fx.wsA, { size: 128 })
+    const registry = makeRegistry({ workspaces: [{ id: 'ws-a', title: 'A', path: fx.wsA, sessionIds: [IDS.s1] }] })
+    const { ctx } = makeCtx({ registry, snapshots: fx.snapshots })
+    try {
+      const del = await deleteSession(ctx, { sessionId: IDS.s1, dshHome: fx.dshHome, ...fast })
+      const root = await resolveTrashDir(fx.dshHome)
+      const entryDir = path.join(root, del.trash.entryId)
+      const storedLog = path.join(entryDir, 'log-0', 'session.v4.jsonl.zstd')
+      await writeFile(storedLog, 'TAMPERED')
+      const corrupt = await restoreTrashEntry(ctx, fx.dshHome, del.trash.entryId)
+      assert.equal(corrupt.ok, false)
+      assert.ok(corrupt.failed.some(f => f.code === 'restore-corrupt'), JSON.stringify(corrupt))
+      assert.equal(exists(path.join(fx.dshHome, 'sessions', projectKey(fx.wsA), encodeSegment(IDS.s1))), false, '校验失败时不得把损坏数据移回原路径')
+      assert.equal((await listTrash(fx.dshHome)).length, 1)
+    } finally {
+      await rm(fx.base, { recursive: true, force: true })
+    }
+  }
+})
+
+test('P0-4 Git 安全检查：inspectWorkspace 返回未提交/未跟踪/领先远端状态', async () => {
+  const fx = await makeFixture()
+  const registry = makeRegistry({ workspaces: [{ id: 'ws-a', title: 'A', path: fx.wsA, sessionIds: [] }] })
+  const { ctx } = makeCtx({ registry, snapshots: fx.snapshots })
+  try {
+    const plain = await inspectWorkspace(ctx, 'ws-a', { dshHome: fx.dshHome })
+    assert.equal(plain.ok, true)
+    assert.equal(plain.git.isRepo, false, '普通目录不应被误判为 Git 仓库')
+    await mkdir(path.join(fx.wsA, '.git'), { recursive: true })
+    const withGit = await inspectWorkspace(ctx, 'ws-a', {
+      dshHome: fx.dshHome,
+      gitProbe: () => ({ isRepo: true, available: true, branch: 'main', dirty: true, changedCount: 3, modifiedCount: 2, untrackedCount: 1, ahead: 2, behind: 0 }),
+    })
+    assert.equal(withGit.ok, true)
+    assert.equal(withGit.git.isRepo, true)
+    assert.equal(withGit.git.dirty, true)
+    assert.equal(withGit.git.changedCount, 3)
+    assert.equal(withGit.git.untrackedCount, 1)
+    assert.equal(withGit.git.ahead, 2)
+    const failedProbe = await inspectGitState(fx.wsA, { gitProbe: () => { throw new Error('git not installed') } })
+    assert.equal(failedProbe.isRepo, true)
+    assert.equal(failedProbe.available, false)
+    assert.match(failedProbe.reason, /git not installed/)
+  } finally {
+    await rm(fx.base, { recursive: true, force: true })
+  }
 })

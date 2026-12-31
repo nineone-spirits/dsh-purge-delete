@@ -737,3 +737,192 @@ test('暂存区 / 清理中心面板：列出现有暂存条目并可单条恢�
   assert.equal(api.getState().trashEntries.length, 0)
   api.closeDialog()
 })
+
+test('P0 客户端：清理中心一键体检、勾选清理、清理设置保存与打开文件夹', async () => {
+  const cleanupPosts = []
+  const settingsPosts = []
+  const folderPosts = []
+  let scanCalls = 0
+  const { exports } = await loadClient({
+    fetchImpl: (url, init) => {
+      if (url.includes('/state')) return jsonResponse(200, { ok: true, token: 'tok-clean' })
+      if (url.includes('/api/trash') && (!init || init.method !== 'POST')) {
+        return jsonResponse(200, {
+          ok: true, entries: [], trashDir: 'D:\\dsh-purge-delete-trash',
+          config: { retentionDays: 5, maxBytes: 1048576, autoCleanOnStartup: true },
+          stats: { currentBytes: 4096, entryCount: 1, freedBytes: 8192, purgedEntries: 2 },
+        })
+      }
+      if (url.includes('/cleanup/scan')) {
+        scanCalls += 1
+        return jsonResponse(200, {
+          ok: true, scannedAt: Date.now(), totalReclaimableBytes: 1024,
+          categories: [
+            { id: 'expired-trash', title: '过期暂存条目', safe: true, count: 1, bytes: 1024, items: [] },
+            { id: 'empty-dirs', title: '空会话 / 项目目录（DSH 数据目录内）', safe: true, count: 2, bytes: 0, items: [] },
+            { id: 'pending-workspaces', title: '未完成清理台账（恢复上次中断的工作区删除）', safe: false, count: 1, bytes: 0, items: [] },
+          ],
+        })
+      }
+      if (init && init.method === 'POST' && url.endsWith('/cleanup')) {
+        cleanupPosts.push(JSON.parse(init.body))
+        return jsonResponse(200, {
+          ok: true, cleanedAt: Date.now(), freedBytes: 1024,
+          cleaned: { expiredTrash: 1, emptyDirs: 2, orphanCaches: 0, pendingWorkspaces: 0 }, failures: [], report: [],
+        })
+      }
+      if (init && init.method === 'POST' && url.endsWith('/settings')) {
+        const body = JSON.parse(init.body)
+        settingsPosts.push(body)
+        return jsonResponse(200, {
+          ok: true, updatedEntries: 1,
+          config: { retentionDays: body.retentionDays, maxBytes: body.maxBytes, autoCleanOnStartup: body.autoCleanOnStartup },
+        })
+      }
+      if (init && init.method === 'POST' && url.includes('/open-folder')) {
+        folderPosts.push(JSON.parse(init.body))
+        return jsonResponse(200, { ok: true, target: JSON.parse(init.body).target, path: 'D:\\trash' })
+      }
+      return jsonResponse(404, null)
+    },
+  })
+  let overlay = null
+  exports.apply({
+    effect(fn) { return fn() },
+    slots: { inject(name, fn) { fn() }, register(meta, Component) { if (meta.name === 'shell.overlay') overlay = Component; return () => {} } },
+    contextMenus: { register() { return () => {} }, notify() {} },
+  })
+  const api = exports.__internals
+  api.openSettingsDialog()
+  await tick(10)
+  const Dialog = overlay().type
+  let tree = Dialog()
+  let text = textOf(tree)
+  assert.match(text, /清理中心 2\.0 · 一键体检/)
+  assert.match(text, /当前占用 4\.0 KB（1 条）· 累计已释放 8\.0 KB/)
+  assert.match(text, /会在这里保留 5 天/)
+
+  findAll(tree, n => n.type === 'button' && textOf(n) === '扫描可清理项')[0].props.onClick()
+  await tick(10)
+  assert.equal(scanCalls, 1)
+  tree = Dialog()
+  text = textOf(tree)
+  assert.match(text, /过期暂存条目 · 1 项 · 1\.0 KB/)
+  assert.match(text, /未完成清理台账/)
+  assert.equal(api.getState().selectedCleanup['expired-trash'], true)
+  assert.equal(api.getState().selectedCleanup['empty-dirs'], true)
+  assert.equal(api.getState().selectedCleanup['pending-workspaces'], undefined, '需确认项默认不勾选')
+
+  const cleanBtn = findAll(tree, n => n.type === 'button' && textOf(n).startsWith('一键清理'))[0]
+  assert.ok(cleanBtn)
+  cleanBtn.props.onClick()
+  await tick(10)
+  assert.deepEqual(cleanupPosts, [{ confirm: true, categories: ['expired-trash', 'empty-dirs'] }])
+  tree = Dialog()
+  text = textOf(tree)
+  assert.match(text, /上次清理已释放 1\.0 KB/)
+
+  api._setState({ retentionInput: '3', maxBytesMBInput: '50', autoCleanOnStartup: false })
+  tree = Dialog()
+  findAll(tree, n => n.type === 'button' && textOf(n) === '保存清理设置')[0].props.onClick()
+  await tick(10)
+  assert.deepEqual(settingsPosts, [{ confirm: true, retentionDays: 3, maxBytes: 50 * 1024 * 1024, autoCleanOnStartup: false }])
+  tree = Dialog()
+  text = textOf(tree)
+  assert.match(text, /清理设置已保存：保留 3 天，容量上限 50 MB，启动自动清理已关闭/)
+
+  findAll(tree, n => n.type === 'button' && textOf(n) === '打开系统回收站')[0].props.onClick()
+  await tick(5)
+  assert.deepEqual(folderPosts, [{ target: 'recycle' }])
+  findAll(tree, n => n.type === 'button' && textOf(n) === '打开暂存区文件夹')[0].props.onClick()
+  await tick(5)
+  assert.deepEqual(folderPosts[1], { target: 'trash' })
+  api.closeDialog()
+})
+
+test('P0 客户端：恢复冲突提示与处理按钮，以及 Git 删除前警告摘要', async () => {
+  const restorePosts = []
+  const entry = {
+    entryId: 'trash-conflict-1', time: Date.now() - 1000, expiresAt: Date.now() + 86400000,
+    kind: 'session', sessionId: S1, itemCount: 1, sizeBytes: 128, items: [],
+  }
+  const { exports } = await loadClient({
+    fetchImpl: (url, init) => {
+      if (url.includes('/state')) return jsonResponse(200, { ok: true, token: 'tok-conflict' })
+      if (url.includes('/api/trash') && (!init || init.method !== 'POST')) {
+        return jsonResponse(200, {
+          ok: true, entries: [entry], trashDir: 'D:\\trash',
+          config: { retentionDays: 7, maxBytes: 0, autoCleanOnStartup: true },
+          stats: { currentBytes: 128, entryCount: 1, freedBytes: 0, purgedEntries: 0 },
+        })
+      }
+      if (init && init.method === 'POST' && url.includes('/restore-trash')) {
+        const body = JSON.parse(init.body)
+        restorePosts.push(body)
+        if (body.onConflict === 'rename') {
+          return jsonResponse(200, { ok: true, entryId: entry.entryId, restored: ['D:\\x.restored-1'], failed: [], skipped: [], conflicts: [], remaining: 0, message: '已恢复 1 项（冲突项已自动重命名，原文件已保留）' })
+        }
+        return jsonResponse(200, {
+          ok: false, code: 'restore-conflict', entryId: entry.entryId,
+          conflicts: [{ kind: 'session-dir', originalPath: 'D:\\x', code: 'restore-conflict', message: '原路径已存在同名文件或目录' }],
+          failed: [{ code: 'restore-conflict', message: '原路径已存在同名文件或目录' }], remaining: 1,
+          message: '恢复完成 0 项，1 项失败：原路径已存在同名文件或目录',
+        })
+      }
+      return jsonResponse(404, null)
+    },
+  })
+  let overlay = null
+  exports.apply({
+    effect(fn) { return fn() },
+    slots: { inject(name, fn) { fn() }, register(meta, Component) { if (meta.name === 'shell.overlay') overlay = Component; return () => {} } },
+    contextMenus: { register() { return () => {} }, notify() {} },
+  })
+  const api = exports.__internals
+  api.openSettingsDialog()
+  await tick(10)
+  const Dialog = overlay().type
+  let tree = Dialog()
+  findAll(tree, n => n.type === 'button' && textOf(n) === '恢复')[0].props.onClick()
+  await tick(10)
+  assert.deepEqual(restorePosts[0], { entryId: entry.entryId, confirm: true })
+  tree = Dialog()
+  let text = textOf(tree)
+  assert.match(text, /原路径已存在同名文件或目录（1 项），请选择恢复方式/)
+  for (const label of ['自动重命名恢复', '恢复到备份目录', '跳过冲突项']) {
+    assert.ok(findAll(tree, n => n.type === 'button' && textOf(n) === label).length === 1, '冲突时应有按钮：' + label)
+  }
+  findAll(tree, n => n.type === 'button' && textOf(n) === '自动重命名恢复')[0].props.onClick()
+  await tick(10)
+  assert.equal(restorePosts[1].onConflict, 'rename')
+  tree = Dialog()
+  text = textOf(tree)
+  assert.match(text, /冲突项已自动重命名/)
+
+  const baseInfo = {
+    exists: true, workspaceId: 'ws-a', title: '工作区A', path: 'D:\\work-a',
+    sessionCount: 1, archivedCount: 0, activeCount: 0, logBytes: 256,
+    folder: { path: 'D:\\work-a', exists: true, sizeBytes: 1024, fileCount: 2 },
+  }
+  const dirtyRows = api.summaryRows('workspace', {
+    ...baseInfo,
+    git: { isRepo: true, available: true, dirty: true, changedCount: 3, modifiedCount: 2, untrackedCount: 1, ahead: 2 },
+  }, '工作区A', 'D:\\work-a', { retentionDays: 5, deleteFolder: false })
+  const dirtyText = dirtyRows.map(r => r.text).join('\n')
+  assert.match(dirtyText, /Git 警告/)
+  assert.match(dirtyText, /未提交\/未跟踪改动 3 处（其中未跟踪 1 个）/)
+  assert.match(dirtyText, /领先远端 2 个提交/)
+  assert.match(dirtyText, /保留 5 天/)
+  const cleanRows = api.summaryRows('workspace', {
+    ...baseInfo,
+    git: { isRepo: true, available: true, dirty: false, changedCount: 0, untrackedCount: 0, ahead: 0 },
+  }, '工作区A', 'D:\\work-a', {})
+  assert.match(cleanRows.map(r => r.text).join('\n'), /Git 检查：工作区干净/)
+  assert.doesNotMatch(cleanRows.map(r => r.text).join('\n'), /Git 警告/)
+  const failedRows = api.summaryRows('workspace', {
+    ...baseInfo,
+    git: { isRepo: true, available: false, reason: 'git not installed' },
+  }, '工作区A', 'D:\\work-a', {})
+  assert.match(failedRows.map(r => r.text).join('\n'), /Git 检查：无法读取仓库状态/)
+  api.closeDialog()
+})
