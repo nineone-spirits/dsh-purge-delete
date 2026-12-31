@@ -1,5 +1,10 @@
 # dsh-purge-delete
 
+[![npm version](https://img.shields.io/npm/v/dsh-purge-delete?color=cb3837&label=npm)](https://www.npmjs.com/package/dsh-purge-delete)
+[![GitHub release](https://img.shields.io/github/v/release/nineone-spirits/dsh-purge-delete?color=3b82f6&label=release)](https://github.com/nineone-spirits/dsh-purge-delete/releases)
+[![License: MIT](https://img.shields.io/badge/license-MIT-3ecf8e.svg)](./LICENSE)
+[![DSH 0.3 / 0.4](https://img.shields.io/badge/DSH-0.3%20%2F%200.4-8b5cf6.svg)](https://github.com/nineone-spirits/dsh-purge-delete)
+
 ![dsh-purge-delete：DSH 彻底删除插件](./docs/banner.svg)
 
 DeepSeek Harness（DSH 0.3.x / 0.4.x）插件：**彻底删除**会话或工作区（可恢复版：会话数据进插件暂存区，默认保留 7 天、可配置 1–30 天；工作区文件夹进 Windows 系统回收站）。
@@ -10,6 +15,21 @@ DeepSeek Harness（DSH 0.3.x / 0.4.x）插件：**彻底删除**会话或工作�
 2. **暂存区设置增强**：面板可设置保留天数（1–30 天，保存后同步更新已有暂存条目的到期时间）、容量上限（MB，`0` = 不限，超出时从最旧条目开始清理）、启动 DSH 时自动清理过期条目；显示当前占用、累计已释放空间与清理次数；提供「打开暂存区文件夹」「打开系统回收站」按钮。命令行同步支持 `/purge-delete config days|max|auto`。
 3. **恢复可靠性升级**：移入暂存区时为每个文件/目录记录 SHA-256 清单，恢复前校验，缺失或损坏直接报错不覆盖原路径（兼容旧条目无清单）；原路径存在同名项时默认保持安全失败，面板弹出三种处理方式——**自动重命名恢复**、**恢复到备份目录**、**跳过冲突项**。
 4. **工作区删除前 Git 安全检查**：确认框检测工作区是否为 Git 仓库，并警告未提交/未跟踪改动数量与领先远端的提交数；读取失败时提示自行确认，不阻塞删除流程。
+
+### v0.5.0 图文更新速览
+
+<table>
+  <tr>
+    <td><img src="./docs/screenshots/01.jpg" width="260" alt="v0.5.0 更新总览"></td>
+    <td><img src="./docs/screenshots/02.jpg" width="260" alt="清理中心 2.0 一键体检"></td>
+    <td><img src="./docs/screenshots/03.jpg" width="260" alt="暂存区设置增强"></td>
+  </tr>
+  <tr>
+    <td><img src="./docs/screenshots/04.jpg" width="260" alt="恢复可靠性升级"></td>
+    <td><img src="./docs/screenshots/05.jpg" width="260" alt="Git 安全检查"></td>
+    <td><img src="./docs/screenshots/06.jpg" width="260" alt="核心优势与安装"></td>
+  </tr>
+</table>
 
 > 非官方社区插件，与 DeepSeek 官方无关；与市场上的 `dsh-purge`（破甲/提示词类或同名删除类）插件**完全隔离**：使用独立的插件 id `dsh-purge-delete` 与命令 `/purge-delete`，不改写任何官方文件，也不会覆盖 `/purge` 命令。
 
